@@ -1,0 +1,19 @@
+# Binary hasil build
+/bin/
+*.exe
+*.test
+*.out
+
+# Environment dan kredensial (jangan pernah di-commit)
+.env
+.env.*
+!.env.example
+
+# Dependensi
+vendor/
+
+# Editor dan OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
