@@ -1,21 +1,21 @@
 # POS Backend (Go)
 
-Backend Mini POS + Inventory yang ditulis ulang dari versi Laravel. Project ini dibuat untuk belajar Go secara serius, dengan domain yang sudah dipahami.
+A Mini POS + Inventory backend, rewritten in Go from an earlier Laravel version. This project is built to learn Go seriously, using a domain that is already well understood.
 
-Versi Laravel sebagai referensi: https://github.com/ZamiFaiz24/laravel-mini-pos-backend-lab
+Laravel reference version: https://github.com/ZamiFaiz24/laravel-mini-pos-backend-lab
 
 ## Status
 
-Fase awal. Dokumen perencanaan sudah selesai, kode mulai dibangun dari G0.
+Early phase. The planning documents are complete, and code development starts from G0.
 
-## Dokumen
+## Documentation
 
-Dokumen perencanaan ada di folder [`docs/`](docs/):
+Planning documents are in the [`docs/`](docs/) folder:
 
-- PRD: tujuan, scope, alur, dan aturan bisnis
-- Spesifikasi teknis: stack, struktur folder, skema database, dan kontrak API
-- ADR: catatan keputusan arsitektur beserta alasannya
+- [PRD](docs/prd.md): goals, scope, flows, and business rules
+- [Technical specification](docs/technical-spec.md): stack, folder structure, database schema, and API contract
+- [ADRs](docs/adr.md): architecture decision records with their reasons
 
-## Cara menjalankan
+## How to Run
 
-Akan ditambahkan setelah fase G0 selesai.
+Will be added after phase G0 is complete.

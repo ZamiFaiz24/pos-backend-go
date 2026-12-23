@@ -1,0 +1,432 @@
+# Technical Specification: Mini POS Backend (Go)
+
+**Status:** Draft v0.1
+**Reference:** PRD Mini POS Backend (Go), sections 4 (Flows), 5 (Business Rules), and 8 (Technical Decisions)
+**API contract source:** Laravel version `laravel-mini-pos-backend-lab`
+
+---
+
+## 1. Stack and Versions
+
+| Need | Choice | Notes |
+|---|---|---|
+| Language | Go 1.22 or newer | The built-in routing patterns are not used, since the router is `chi` |
+| Router | `github.com/go-chi/chi/v5` | Middleware shaped as `func(http.Handler) http.Handler` |
+| Database | PostgreSQL 16 | Runs through `docker compose` |
+| DB driver | `github.com/jackc/pgx/v5` (`pgxpool`) | Plain SQL, no ORM |
+| Migrations | `github.com/golang-migrate/migrate/v4` | `.up.sql` and `.down.sql` files |
+| Validation | `github.com/go-playground/validator/v10` | `validate` tags on request structs |
+| Password hashing | `golang.org/x/crypto/bcrypt` | Equivalent of `Hash::check` in Laravel |
+| Token hashing | `crypto/sha256` | The plain token is only sent once, at login |
+| Config | Environment variables, read with `os.Getenv` | `.env` file only for development, via `godotenv` |
+| Testing | `testing` + `net/http/httptest` | Integration tests use a real PostgreSQL |
+
+---
+
+## 2. Detailed Folder Structure
+
+Each folder has one responsibility. Dependencies only point downward: `handler` → `service` → `repository` → `database`. The packages `model` and `apperror` may be used by all layers.
+
+```
+pos-backend-go/
+├── cmd/
+│   ├── api/main.go           # wiring: config → db pool → repository → service → handler → router → server
+│   └── seed/main.go          # initial data (admin, cashier, categories, suppliers, products)
+├── internal/
+│   ├── config/config.go      # Config struct + Load() from env
+│   ├── database/postgres.go  # NewPool(ctx, dsn) *pgxpool.Pool
+│   ├── router/router.go      # New(deps) http.Handler: registers all routes
+│   ├── middleware/
+│   │   ├── auth.go           # read Bearer token, find user, store in context
+│   │   ├── admin.go          # check admin role, reply 403 if not admin
+│   │   └── recover.go        # catch panics, reply 500
+│   ├── handler/
+│   │   ├── auth.go           # POST /api/login, POST /api/logout, GET /api/user
+│   │   ├── category.go       # CRUD category
+│   │   ├── supplier.go       # CRUD supplier
+│   │   ├── product.go        # CRUD product
+│   │   ├── sale.go           # POST /api/sales
+│   │   ├── response.go       # helpers writeJSON, writeError
+│   │   └── decode.go         # helper to decode JSON and validate
+│   ├── service/
+│   │   ├── auth_service.go   # login, create token, revoke token
+│   │   └── sale_service.go   # CreateSale: transaction, lock, stock, movement
+│   ├── repository/
+│   │   ├── user_repo.go
+│   │   ├── token_repo.go
+│   │   ├── category_repo.go
+│   │   ├── supplier_repo.go
+│   │   ├── product_repo.go   # includes list queries with search and filters
+│   │   ├── sale_repo.go      # insert sale, sale_item, stock_movement
+│   │   └── tx.go             # helper to run a function inside a transaction
+│   ├── model/                # domain structs without JSON tags
+│   ├── dto/                  # request and response structs, with JSON tags and validation
+│   └── apperror/errors.go    # sentinel errors and ValidationError type
+├── migrations/
+│   ├── 000001_create_users.up.sql
+│   ├── 000002_create_categories.up.sql
+│   ├── 000003_create_suppliers.up.sql
+│   ├── 000004_create_products.up.sql
+│   ├── 000005_create_sales.up.sql
+│   ├── 000006_create_stock_movements.up.sql
+│   └── 000007_create_personal_access_tokens.up.sql
+├── tests/
+│   ├── helpers_test.go       # test DB setup, table reset, create users and tokens
+│   ├── sale_test.go
+│   ├── product_test.go
+│   └── auth_test.go
+├── docs/                     # PRD, spec, ADRs
+├── docker-compose.yml        # postgres service
+├── .env.example
+├── Makefile                  # run, test, migrate-up, migrate-down, seed
+├── go.mod
+└── README.md
+```
+
+### Notes per layer
+
+- **handler**: reads the request, calls the service, and writes the response. No SQL and no business rules here.
+- **service**: composes the business flow. Does not receive `*http.Request` and does not return HTTP status codes.
+- **repository**: all SQL lives here. Each function receives a `context.Context` and, if needed, a `pgx.Tx`.
+- **model**: plain structs that match the tables. Used by services and repositories.
+- **dto**: the JSON shape the client sees. Kept separate from `model` so that changing the response shape does not change the table.
+- **apperror**: `ErrNotFound`, `ErrInsufficientStock`, `ErrEmptySale`, `ErrInvalidCredentials`, and `ErrForbidden`. Mapping to HTTP status happens in `handler/response.go`, so services do not know about HTTP.
+
+---
+
+## 3. Configuration
+
+| Variable | Example | Required | Notes |
+|---|---|---|---|
+| `APP_ENV` | `local` | Yes | `local` or `production` |
+| `APP_PORT` | `8080` | No | Default `8080` |
+| `DATABASE_URL` | `postgres://pos:pos@localhost:5432/pos?sslmode=disable` | Yes | DSN for pgxpool |
+| `TEST_DATABASE_URL` | `postgres://pos:pos@localhost:5432/pos_test?sslmode=disable` | Only for tests | Separate database so development data is not wiped |
+
+Rule: all values are read in `config.Load()`. If a required variable is empty, the application stops at startup with a clear error message.
+
+---
+
+## 4. Database Schema
+
+This schema follows the Laravel migrations, with some adjustments agreed in the PRD and the decisions section. The differences are noted in section 4.2.
+
+### 4.1 DDL
+
+```sql
+-- 000001_create_users.up.sql
+CREATE TABLE users (
+    id            BIGSERIAL PRIMARY KEY,
+    name          VARCHAR(255) NOT NULL,
+    email         VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role          VARCHAR(20)  NOT NULL DEFAULT 'cashier'
+                  CHECK (role IN ('admin', 'cashier')),
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 000002_create_categories.up.sql
+CREATE TABLE categories (
+    id         BIGSERIAL PRIMARY KEY,
+    name       VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 000003_create_suppliers.up.sql
+CREATE TABLE suppliers (
+    id           BIGSERIAL PRIMARY KEY,
+    name         VARCHAR(255) NOT NULL,
+    contact_info VARCHAR(255) NOT NULL UNIQUE,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 000004_create_products.up.sql
+CREATE TABLE products (
+    id          BIGSERIAL PRIMARY KEY,
+    category_id BIGINT       NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+    supplier_id BIGINT                REFERENCES suppliers(id)  ON DELETE SET NULL,
+    sku         VARCHAR(255) NOT NULL UNIQUE,
+    name        VARCHAR(255) NOT NULL,
+    price_cents BIGINT       NOT NULL CHECK (price_cents >= 0),
+    stock       INTEGER      NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 000005_create_sales.up.sql
+CREATE TABLE sales (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT      NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    total_cents  BIGINT      NOT NULL DEFAULT 0 CHECK (total_cents >= 0),
+    status       VARCHAR(20) NOT NULL DEFAULT 'completed',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sale_items (
+    id                  BIGSERIAL PRIMARY KEY,
+    sale_id             BIGINT  NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    product_id          BIGINT  NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    quantity            INTEGER NOT NULL CHECK (quantity > 0),
+    price_at_sale_cents BIGINT  NOT NULL CHECK (price_at_sale_cents >= 0),
+    subtotal_cents      BIGINT  NOT NULL CHECK (subtotal_cents >= 0),
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 000006_create_stock_movements.up.sql
+CREATE TABLE stock_movements (
+    id          BIGSERIAL PRIMARY KEY,
+    product_id  BIGINT      NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    type        VARCHAR(10) NOT NULL CHECK (type IN ('in', 'out')),
+    quantity    INTEGER     NOT NULL CHECK (quantity > 0),
+    reason      VARCHAR(255),
+    created_by  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 000007_create_personal_access_tokens.up.sql
+CREATE TABLE personal_access_tokens (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         VARCHAR(255) NOT NULL,
+    token_hash   CHAR(64)     NOT NULL UNIQUE,
+    last_used_at TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+```
+
+### 4.2 Differences from the Laravel Version
+
+| Aspect | Laravel | Go | Reason |
+|---|---|---|---|
+| Price | `decimal(10,2)` | `BIGINT` in cents (`price_cents`) | Go has no built-in decimal type. Integers avoid floating-point rounding issues |
+| Stock | `unsignedInteger` | `INTEGER CHECK (stock >= 0)` | An explicit constraint that works in PostgreSQL, as noted in the README |
+| Sale total | `total_amount` decimal | `total_cents` BIGINT | Consistent with prices |
+| Enum | `enum` or string | `VARCHAR` + `CHECK` | Easier to change and more portable |
+| Timestamp | `timestamp` | `TIMESTAMPTZ` | Times are stored in UTC |
+
+### 4.3 Indexes
+
+Tables that are searched often: `products(name)`, `products(category_id)`, `products(supplier_id)`, `sales(user_id)`, `sales(created_at)`, `sale_items(sale_id)`, `sale_items(product_id)`, and `stock_movements(product_id)`. Other indexes will be added if a query turns out to be slow. Foreign keys in PostgreSQL do not automatically create indexes, so these have to be written explicitly.
+
+---
+
+## 5. API Contract
+
+All routes use the prefix `/api`, the same as Laravel. Requests and responses use JSON.
+
+### 5.1 General Conventions
+
+- Required header for protected endpoints: `Authorization: Bearer {token}`
+- Success response: `{"message": "...", "data": {...}}`
+- List response: `{"data": [...], "meta": {"current_page", "per_page", "total", "last_page"}}`
+- Error response: `{"message": "..."}`. Validation errors also include `"errors": {"field": ["message"]}`
+- Prices are sent as decimal strings, for example `"12.50"`. This is an approved decision, see ADR-007
+
+### 5.2 Endpoint List
+
+| Method | Path | Access | Success status | Notes |
+|---|---|---|---|---|
+| POST | `/api/login` | Public | 200 | Returns a token |
+| POST | `/api/logout` | Logged in | 200 | Deletes the token in use |
+| GET | `/api/user` | Logged in | 200 | Data of the logged-in user |
+| GET | `/api/categories` | Public | 200 | With pagination |
+| GET | `/api/categories/{id}` | Public | 200 | |
+| POST | `/api/categories` | Admin | 201 | |
+| PUT | `/api/categories/{id}` | Admin | 200 | |
+| DELETE | `/api/categories/{id}` | Admin | 200 | Rejected if products still use it |
+| GET | `/api/suppliers` | Public | 200 | With pagination |
+| GET | `/api/suppliers/{id}` | Public | 200 | |
+| POST | `/api/suppliers` | Admin | 201 | |
+| PUT | `/api/suppliers/{id}` | Admin | 200 | |
+| DELETE | `/api/suppliers/{id}` | Admin | 200 | Related products have their link removed |
+| GET | `/api/products` | Public | 200 | Search, filters, pagination |
+| GET | `/api/products/{id}` | Public | 200 | |
+| POST | `/api/products` | Admin | 201 | |
+| PUT | `/api/products/{id}` | Admin | 200 | The `stock` field is not accepted |
+| DELETE | `/api/products/{id}` | Admin | 200 | Rejected if the product has been sold |
+| POST | `/api/sales` | Logged in | 201 | Sales transaction |
+
+### 5.3 Main Request and Response Details
+
+**POST /api/login**
+
+Request:
+```json
+{"email": "admin@example.com", "password": "password"}
+```
+
+Response 200:
+```json
+{
+  "message": "Login successful.",
+  "user": {"id": 1, "name": "Admin", "email": "admin@example.com", "role": "admin"},
+  "token": "4|kX9..."
+}
+```
+
+Response 401: `{"message": "Invalid email or password."}`
+
+Note: the returned token is the plain value. The database only stores the SHA-256 hash of that token.
+
+**POST /api/products**
+
+Request:
+```json
+{
+  "category_id": 1,
+  "supplier_id": 2,
+  "sku": "SKU-001",
+  "name": "Kopi Susu 200ml",
+  "price": "18000.00",
+  "stock": 50
+}
+```
+
+Validation rules:
+- `category_id`: required, must exist in `categories`
+- `supplier_id`: optional, if provided it must exist in `suppliers`
+- `sku`: required, maximum 255 characters, unique
+- `name`: required, maximum 255 characters
+- `price`: required, non-negative decimal, maximum 99999999.99
+- `stock`: required, non-negative integer
+
+Response 201: `{"message": "Product created successfully.", "data": {...}}`
+
+**PUT /api/products/{id}**
+
+Same request as POST, but `stock` is not accepted. If `stock` is sent, the server ignores that field and does not return an error, the same as the Laravel version, which removes the field from the request. This is consistent with BR-10 in the PRD.
+
+**GET /api/products**
+
+Query parameters: `search` (searches `name` and `sku`), `category_id`, `supplier_id`, `page`, and `per_page` (default 10, maximum 100).
+
+Example item in the response:
+```json
+{
+  "id": 3,
+  "sku": "SKU-001",
+  "name": "Kopi Susu 200ml",
+  "price": "18000.00",
+  "stock": 50,
+  "category": {"id": 1, "name": "Minuman"},
+  "supplier": {"id": 2, "name": "PT Contoh", "contact_info": "021-555"},
+  "created_at": "2026-12-23T10:00:00Z",
+  "updated_at": "2026-12-23T10:00:00Z"
+}
+```
+
+**POST /api/sales**
+
+Request:
+```json
+{
+  "items": [
+    {"product_id": 3, "quantity": 2},
+    {"product_id": 7, "quantity": 1}
+  ]
+}
+```
+
+Validation rules:
+- `items`: required, at least one element
+- `items[].product_id`: required, integer, must exist, must not be duplicated within one transaction
+- `items[].quantity`: required, integer, minimum 1
+
+Response 201:
+```json
+{
+  "message": "Sale created successfully.",
+  "data": {
+    "id": 15,
+    "user_id": 2,
+    "total_amount": "36000.00",
+    "status": "completed",
+    "items": [
+      {"product_id": 3, "quantity": 2, "price_at_sale": "18000.00", "subtotal": "36000.00"}
+    ],
+    "created_at": "2026-12-23T10:05:00Z"
+  }
+}
+```
+
+Response 422 if stock is insufficient: `{"message": "Insufficient stock for product: Kopi Susu 200ml."}`
+
+### 5.4 Mapping Errors to HTTP Status
+
+| Sentinel error | HTTP status | Example message |
+|---|---|---|
+| Request validation failed | 422 | General message and `errors` per field |
+| `ErrInvalidCredentials` | 401 | Invalid email or password. |
+| Token missing or invalid | 401 | Unauthenticated. |
+| `ErrForbidden` (not an admin) | 403 | Only administrators can perform this action. |
+| `ErrNotFound` | 404 | Resource not found. |
+| `ErrEmptySale` | 422 | Sale must contain at least one item. |
+| `ErrInsufficientStock` | 422 | Insufficient stock for product: {name}. |
+| Foreign key violation (product already sold, category still in use) | 409 | Resource is still in use. |
+| Unexpected error | 500 | Internal server error. (details are only logged) |
+
+Messages stay in English, the same as the Laravel version, which makes comparison easier.
+
+---
+
+## 6. Technical Flow for Sales
+
+This is the implementation of the flow in PRD section 4.3. All steps run inside one transaction.
+
+1. `handler/sale.go` decodes the JSON, validates it, and calls `service.CreateSale(ctx, user, items)`.
+2. `service.CreateSale` rejects an empty `items` list with `ErrEmptySale`.
+3. The service opens a transaction through `repository.WithTx(ctx, func(tx pgx.Tx) error { ... })`.
+4. Inside the transaction, for each item:
+   - Fetch the product with `SELECT id, name, price_cents, stock FROM products WHERE id = $1 FOR UPDATE`
+   - If not found, return `ErrNotFound`
+   - If `stock < quantity`, return `ErrInsufficientStock`
+   - Calculate `subtotal_cents = price_cents * quantity`
+   - Insert into `sale_items` with `price_at_sale_cents = price_cents`
+   - `UPDATE products SET stock = stock - $1 WHERE id = $2`
+   - Insert into `stock_movements` with `type = 'out'` and `reason = 'Sale #{id}'`
+5. Calculate the total from all subtotals, then `UPDATE sales SET total_cents = $1`.
+6. Commit. If there is an error at any step, roll back automatically.
+
+Locks are acquired in a consistent order, sorted by `product_id`. This reduces the risk of deadlocks when two transactions touch the same products in a different order.
+
+Because `CHECK (stock >= 0)` exists in the database, if a bug in the service gets past validation, PostgreSQL still rejects the update and the transaction is rolled back.
+
+---
+
+## 7. Test Strategy
+
+| Layer | Test type | Example |
+|---|---|---|
+| Service | Unit test with a real repository | Calculate subtotal, validate empty items |
+| Repository | Integration test with a test PostgreSQL | Product search and filter queries |
+| Handler and router | Integration test with `httptest` | Wrong login returns 401 |
+| Full transaction | Integration | Full rollback when one item has insufficient stock |
+| Concurrency | Integration with goroutines | 20 parallel requests for a product with stock 10, final stock is not negative |
+
+Every test that touches the database resets its tables at the start (`TRUNCATE ... RESTART IDENTITY CASCADE`) and uses a `TEST_DATABASE_URL` separate from the development database.
+
+Planned command: `make test` runs `go test ./... -count=1`.
+
+---
+
+## 8. Approved Technical Decisions
+
+The following four decisions were approved. The reasons are in ADR-007.
+
+1. **Price as a decimal string in the API, integer cents in the database.** The alternative was sending integer cents to the API as well. The chosen approach keeps the API contract similar to the Laravel version.
+2. **Pagination uses a simplified `data` and `meta` shape**, not Laravel's default format with `links`.
+3. **Validation errors use `errors` per field**, as in Laravel.
+4. **Foreign key violations return `409`**, so clients can tell them apart from validation errors.
+
+---
+
+## 9. Outside This Document
+
+- Detailed implementation of each function (sample code) will be written during coding, not in the specification.
+- ADRs for each decision in section 8 have been written (see `adr.md`).
