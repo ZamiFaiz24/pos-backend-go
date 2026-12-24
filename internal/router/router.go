@@ -6,25 +6,33 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ZamiFaiz24/pos-backend-go/internal/handler"
+	"github.com/ZamiFaiz24/pos-backend-go/internal/repository"
 )
 
-// New registers all routes and returns the root handler.
 func New(pool *pgxpool.Pool) http.Handler {
 	r := chi.NewRouter()
 
 	r.Get("/health", func(w http.ResponseWriter, req *http.Request) {
 		if err := pool.Ping(req.Context()); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"status":   "error",
-				"database": "down",
+				"status": "error", "database": "down",
 			})
 			return
 		}
-
 		writeJSON(w, http.StatusOK, map[string]string{
-			"status":   "ok",
-			"database": "up",
+			"status": "ok", "database": "up",
 		})
+	})
+
+	categories := handler.NewCategoryHandler(repository.NewCategoryRepo(pool))
+	r.Route("/api/categories", func(r chi.Router) {
+		r.Get("/", categories.List)
+		r.Get("/{id}", categories.Get)
+		r.Post("/", categories.Create)
+		r.Put("/{id}", categories.Update)
+		r.Delete("/{id}", categories.Delete)
 	})
 
 	return r

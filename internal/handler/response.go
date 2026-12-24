@@ -1,0 +1,63 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+
+	"github.com/go-playground/validator/v10"
+
+	"github.com/ZamiFaiz24/pos-backend-go/internal/apperror"
+)
+
+var validate = validator.New()
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeError maps domain errors to HTTP status codes in one place.
+func writeError(w http.ResponseWriter, err error) {
+	var ve *apperror.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"message": ve.Message,
+			"errors":  ve.Errors,
+		})
+	case errors.Is(err, apperror.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Resource not found."})
+	case errors.Is(err, apperror.ErrConflict):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Resource is still in use."})
+	default:
+		log.Printf("internal error: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Internal server error."})
+	}
+}
+
+// decodeAndValidate reads the JSON body and validates it against struct tags.
+func decodeAndValidate(r *http.Request, dst any) error {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		return &apperror.ValidationError{Message: "Invalid JSON body."}
+	}
+
+	err := validate.Struct(dst)
+	if err == nil {
+		return nil
+	}
+
+	errs := map[string][]string{}
+	var ves validator.ValidationErrors
+	if errors.As(err, &ves) {
+		for _, fe := range ves {
+			field := strings.ToLower(fe.Field())
+			errs[field] = append(errs[field], fmt.Sprintf("The %s field is %s.", field, fe.Tag()))
+		}
+	}
+	return &apperror.ValidationError{Message: "The given data was invalid.", Errors: errs}
+}
