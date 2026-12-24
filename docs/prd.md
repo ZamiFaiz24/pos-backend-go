@@ -153,16 +153,16 @@ POST /sales
 ## 7. Completion Criteria per Phase
 
 ### G0: Foundation
-- [ ] The Go project runs with `go run`
-- [ ] PostgreSQL runs with `docker compose`
-- [ ] The endpoint `GET /health` returns `200`
-- [ ] Configuration is read from environment variables
+- [✅] The Go project runs with `go run`
+- [✅] PostgreSQL runs locally
+- [✅] The endpoint `GET /health` returns `200`
+- [✅] Configuration is read from environment variables
 
 ### G1: Database Schema
-- [ ] Migrations for `users`, `categories`, `suppliers`, `products`
-- [ ] `CHECK (stock >= 0)` exists on the `products` table
-- [ ] Migrations can be applied and rolled back (up and down)
-- [ ] Seeder for admin, cashier, and dummy data
+- [✅] Migrations for `users`, `categories`, `suppliers`, `products`
+- [✅] `CHECK (stock >= 0)` exists on the `products` table
+- [✅] Migrations can be applied and rolled back (up and down)
+- [✅] Seeder for admin, cashier, and dummy data
 
 ### G2: Master Data
 - [ ] CRUD for category and supplier works

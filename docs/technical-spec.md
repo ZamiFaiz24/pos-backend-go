@@ -12,7 +12,7 @@
 |---|---|---|
 | Language | Go 1.22 or newer | The built-in routing patterns are not used, since the router is `chi` |
 | Router | `github.com/go-chi/chi/v5` | Middleware shaped as `func(http.Handler) http.Handler` |
-| Database | PostgreSQL 16 | Runs through `docker compose` |
+| Database | PostgreSQL 16 | Runs through locally |
 | DB driver | `github.com/jackc/pgx/v5` (`pgxpool`) | Plain SQL, no ORM |
 | Migrations | `github.com/golang-migrate/migrate/v4` | `.up.sql` and `.down.sql` files |
 | Validation | `github.com/go-playground/validator/v10` | `validate` tags on request structs |
@@ -76,7 +76,6 @@ pos-backend-go/
 │   ├── product_test.go
 │   └── auth_test.go
 ├── docs/                     # PRD, spec, ADRs
-├── docker-compose.yml        # postgres service
 ├── .env.example
 ├── Makefile                  # run, test, migrate-up, migrate-down, seed
 ├── go.mod
