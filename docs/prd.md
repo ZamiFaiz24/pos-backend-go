@@ -165,11 +165,11 @@ POST /sales
 - [✅] Seeder for admin, cashier, and dummy data
 
 ### G2: Master Data
-- [ ] CRUD for category and supplier works
-- [ ] CRUD for product works, and `stock` cannot be changed through update
-- [ ] Listing supports pagination, search, and filters
-- [ ] Validation rejects invalid input with clear messages
-- [ ] Tests for at least one listing endpoint and one write endpoint
+- [✅] CRUD for category and supplier works
+- [✅] CRUD for product works, and `stock` cannot be changed through update
+- [✅] Listing supports pagination, search, and filters
+- [✅] Validation rejects invalid input with clear messages
+- [✅] Tests for at least one listing endpoint and one write endpoint
 
 ### G3: Authentication and Authorization
 - [ ] Login returns a token, and a wrong password is rejected with `401`
@@ -199,6 +199,10 @@ The following decisions were agreed for the early phase. The reasons are recorde
 2. **Router: `chi`.** Its routing and middleware are closest to Laravel's `routes/api.php` and middleware.
 3. **Database access: `pgx` with plain SQL.** No ORM. Queries, transactions, and `SELECT ... FOR UPDATE` are written by hand.
 4. **Restock: not in this phase.** Same as the Laravel version. Stock only changes through sales and the seeder.
+5. **Master data CRUD: handlers call repositories directly.** No service layer for CRUD without business logic (ADR-009).
+6. **Prices: integer cents internally, decimal strings in the API.** Conversion is done only in the `money` package (ADR-010).
+
+Database errors are translated into field-level validation messages in the repository (ADR-011).
 
 ### 8.1 Folder Structure (Summary)
 

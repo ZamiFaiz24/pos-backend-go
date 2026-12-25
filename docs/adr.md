@@ -133,3 +133,47 @@ An ADR (Architecture Decision Record) records one decision per entry: its contex
 **Consequences.** Stock cannot be corrected through the API until a later phase. For practice, data can be reset through the seeder.
 
 **Revisit.** Reconsidered after G4 is complete, if a restock feature using `stock_movements` of type `in` is wanted.
+
+---
+
+## ADR-009: Handlers call repositories directly for master data CRUD
+
+**Status:** Accepted
+
+**Context.** The original specification assumed a service layer for every feature. During G2, it became clear that CRUD for categories, suppliers, and products has no business logic in the middle. A service would only forward calls to the repository.
+
+**Decision.** For master data CRUD, handlers call repositories directly. The service layer is used only for flows that have business rules: login and sales.
+
+**Reasons.** Avoids an empty layer that adds code without value. Validation rules stay in the handler (through struct tags and `parseProductInput`), and the real business rules (stock and transactions) stay in the service.
+
+**Consequences.** If CRUD later needs extra logic, for example a notification or cross-entity check, that logic moves into a service. The change stays local.
+
+**Alternatives.** A service for every feature. More uniform, but adds code that only forwards calls.
+
+---
+
+## ADR-010: Store prices as integer cents, converted in one place
+
+**Status:** Accepted
+
+**Context.** Prices are sent as decimal strings in the API and stored as `BIGINT` in the database. If conversion were scattered across handlers, behavior could drift between endpoints.
+
+**Decision.** Conversion lives in the `internal/money` package, with two functions: `ParseCents` (string to cents) and `FormatCents` (cents to string). Accepted input is a number with at most two decimal digits, and at most 99999999.99.
+
+**Reasons.** One place for validation and conversion keeps behavior consistent across endpoints. The regex in `ParseCents` rejects formats such as `1,000` or `Rp 1000` before they reach the database.
+
+**Consequences.** Clients must use a dot as the decimal separator. Other formats are rejected with `422`.
+
+---
+
+## ADR-011: Translate database errors into field-level validation messages
+
+**Status:** Accepted
+
+**Context.** The database returns generic errors identified by SQLSTATE codes. Clients need messages that point to a specific field, not raw PostgreSQL messages.
+
+**Decision.** Database errors are translated in the repository, not in the handler. `23505` (unique violation) becomes `422` with the message attached to the affected field. `23503` (foreign key violation) becomes `422` when input references missing data, and `409` when a delete is blocked because data is still in use.
+
+**Reasons.** The repository knows which constraint was violated, so it can name the correct field. The handler does not need to know SQLSTATE codes.
+
+**Consequences.** Constraint names must follow PostgreSQL's default pattern (`<table>_<column>_fkey` or `<table>_<column>_key`). If a constraint is renamed in a migration, the mapping in the repository must be updated too.
