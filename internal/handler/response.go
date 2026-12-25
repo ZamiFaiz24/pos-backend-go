@@ -30,6 +30,12 @@ func writeError(w http.ResponseWriter, err error) {
 			"message": ve.Message,
 			"errors":  ve.Errors,
 		})
+	case errors.Is(err, apperror.ErrInvalidCredentials):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Invalid email or password."})
+	case errors.Is(err, apperror.ErrUnauthenticated):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
+	case errors.Is(err, apperror.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]string{"message": "Only administrators can perform this action."})
 	case errors.Is(err, apperror.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Resource not found."})
 	case errors.Is(err, apperror.ErrConflict):
@@ -38,6 +44,11 @@ func writeError(w http.ResponseWriter, err error) {
 		log.Printf("internal error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Internal server error."})
 	}
+}
+
+// RespondError lets middleware reply with the same error format as handlers.
+func RespondError(w http.ResponseWriter, err error) {
+	writeError(w, err)
 }
 
 // decodeAndValidate reads the JSON body and validates it against struct tags.
