@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -136,4 +137,9 @@ func decode(t *testing.T, body []byte) map[string]any {
 		t.Fatalf("decode %q: %v", body, err)
 	}
 	return m
+}
+
+// formatID turns a JSON number (float64) into a URL-safe string id.
+func formatID(id float64) string {
+	return strconv.FormatInt(int64(id), 10)
 }
