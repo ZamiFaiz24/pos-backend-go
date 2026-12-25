@@ -12,7 +12,7 @@
 |---|---|---|
 | Language | Go 1.22 or newer | The built-in routing patterns are not used, since the router is `chi` |
 | Router | `github.com/go-chi/chi/v5` | Middleware shaped as `func(http.Handler) http.Handler` |
-| Database | PostgreSQL 16 | Runs through `docker compose` |
+| Database | PostgreSQL 16 | Runs through locally |
 | DB driver | `github.com/jackc/pgx/v5` (`pgxpool`) | Plain SQL, no ORM |
 | Migrations | `github.com/golang-migrate/migrate/v4` | `.up.sql` and `.down.sql` files |
 | Validation | `github.com/go-playground/validator/v10` | `validate` tags on request structs |
@@ -25,7 +25,7 @@
 
 ## 2. Detailed Folder Structure
 
-Each folder has one responsibility. Dependencies only point downward: `handler` → `service` → `repository` → `database`. The packages `model` and `apperror` may be used by all layers.
+Each folder has one responsibility. Dependencies point downward: `handler` → `service` → `repository` → `database`. Master data CRUD is the exception: handlers call repositories directly, because there is no business logic in between (see ADR-009). The packages `model`, `apperror`, and `money` may be used by all layers.
 
 ```
 pos-backend-go/
@@ -42,12 +42,11 @@ pos-backend-go/
 │   │   └── recover.go        # catch panics, reply 500
 │   ├── handler/
 │   │   ├── auth.go           # POST /api/login, POST /api/logout, GET /api/user
-│   │   ├── category.go       # CRUD category
-│   │   ├── supplier.go       # CRUD supplier
-│   │   ├── product.go        # CRUD product
-│   │   ├── sale.go           # POST /api/sales
-│   │   ├── response.go       # helpers writeJSON, writeError
-│   │   └── decode.go         # helper to decode JSON and validate
+│   │   ├── category.go       # CRUD category (calls repository directly)
+│   │   ├── supplier.go       # CRUD supplier (calls repository directly)
+│   │   ├── product.go        # CRUD product (calls repository directly)
+│   │   ├── sale.go           # POST /api/sales (calls service)
+│   │   └── response.go       # writeJSON, writeError, decodeAndValidate
 │   ├── service/
 │   │   ├── auth_service.go   # login, create token, revoke token
 │   │   └── sale_service.go   # CreateSale: transaction, lock, stock, movement
@@ -56,27 +55,30 @@ pos-backend-go/
 │   │   ├── token_repo.go
 │   │   ├── category_repo.go
 │   │   ├── supplier_repo.go
-│   │   ├── product_repo.go   # includes list queries with search and filters
+│   │   ├── product_repo.go   # includes list queries with search, filters, and pagination
 │   │   ├── sale_repo.go      # insert sale, sale_item, stock_movement
 │   │   └── tx.go             # helper to run a function inside a transaction
 │   ├── model/                # domain structs without JSON tags
 │   ├── dto/                  # request and response structs, with JSON tags and validation
-│   └── apperror/errors.go    # sentinel errors and ValidationError type
+│   ├── money/money.go        # ParseCents and FormatCents (see ADR-010)
+│   └── apperror/errors.go    # sentinel errors (ErrNotFound, ErrConflict, ...) and ValidationError
 ├── migrations/
 │   ├── 000001_create_users.up.sql
 │   ├── 000002_create_categories.up.sql
 │   ├── 000003_create_suppliers.up.sql
 │   ├── 000004_create_products.up.sql
 │   ├── 000005_create_sales.up.sql
-│   ├── 000006_create_stock_movements.up.sql
-│   └── 000007_create_personal_access_tokens.up.sql
+│   ├── 000006_create_sale_items.up.sql
+│   ├── 000007_create_stock_movements.up.sql
+│   └── 000008_create_personal_access_tokens.up.sql
 ├── tests/
-│   ├── helpers_test.go       # test DB setup, table reset, create users and tokens
-│   ├── sale_test.go
-│   ├── product_test.go
-│   └── auth_test.go
+│   ├── helpers_test.go       # test DB setup, table reset, seed data
+│   ├── product_test.go       # done
+│   ├── category_test.go      # pending
+│   ├── supplier_test.go      # pending
+│   ├── sale_test.go          # pending (G4)
+│   └── auth_test.go          # pending (G3)
 ├── docs/                     # PRD, spec, ADRs
-├── docker-compose.yml        # postgres service
 ├── .env.example
 ├── Makefile                  # run, test, migrate-up, migrate-down, seed
 ├── go.mod
@@ -85,12 +87,13 @@ pos-backend-go/
 
 ### Notes per layer
 
-- **handler**: reads the request, calls the service, and writes the response. No SQL and no business rules here.
-- **service**: composes the business flow. Does not receive `*http.Request` and does not return HTTP status codes.
-- **repository**: all SQL lives here. Each function receives a `context.Context` and, if needed, a `pgx.Tx`.
+- **handler**: reads the request, validates it, calls a repository (master data) or a service (login and sales), and writes the response. No SQL and no business rules here.
+- **service**: composes business flows that have rules, such as login and sales. Does not receive `*http.Request` and does not return HTTP status codes.
+- **repository**: all SQL lives here. Each function receives a `context.Context` and, if needed, a `pgx.Tx`. Database errors are translated into `apperror` values here (see ADR-011).
 - **model**: plain structs that match the tables. Used by services and repositories.
 - **dto**: the JSON shape the client sees. Kept separate from `model` so that changing the response shape does not change the table.
-- **apperror**: `ErrNotFound`, `ErrInsufficientStock`, `ErrEmptySale`, `ErrInvalidCredentials`, and `ErrForbidden`. Mapping to HTTP status happens in `handler/response.go`, so services do not know about HTTP.
+- **money**: converts between decimal strings and integer cents (see ADR-010). The only place where price conversion happens.
+- **apperror**: `ErrNotFound`, `ErrConflict`, `ErrInsufficientStock`, `ErrEmptySale`, `ErrInvalidCredentials`, and `ErrForbidden`, plus `ValidationError` for field-level messages. Mapping to HTTP status happens in `handler/response.go`, so services do not know about HTTP.
 
 ---
 
@@ -112,6 +115,8 @@ Rule: all values are read in `config.Load()`. If a required variable is empty, t
 This schema follows the Laravel migrations, with some adjustments agreed in the PRD and the decisions section. The differences are noted in section 4.2.
 
 ### 4.1 DDL
+
+Each table has its own migration file, numbered in dependency order. Foreign keys can only reference tables that already exist, so `products` comes before `sale_items`, and `sales` comes before `sale_items`.
 
 ```sql
 -- 000001_create_users.up.sql
@@ -166,6 +171,7 @@ CREATE TABLE sales (
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 000006_create_sale_items.up.sql
 CREATE TABLE sale_items (
     id                  BIGSERIAL PRIMARY KEY,
     sale_id             BIGINT  NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
@@ -177,7 +183,7 @@ CREATE TABLE sale_items (
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 000006_create_stock_movements.up.sql
+-- 000007_create_stock_movements.up.sql
 CREATE TABLE stock_movements (
     id          BIGSERIAL PRIMARY KEY,
     product_id  BIGINT      NOT NULL REFERENCES products(id) ON DELETE CASCADE,
@@ -189,7 +195,7 @@ CREATE TABLE stock_movements (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- 000007_create_personal_access_tokens.up.sql
+-- 000008_create_personal_access_tokens.up.sql
 CREATE TABLE personal_access_tokens (
     id           BIGSERIAL PRIMARY KEY,
     user_id      BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -212,7 +218,15 @@ CREATE TABLE personal_access_tokens (
 
 ### 4.3 Indexes
 
-Tables that are searched often: `products(name)`, `products(category_id)`, `products(supplier_id)`, `sales(user_id)`, `sales(created_at)`, `sale_items(sale_id)`, `sale_items(product_id)`, and `stock_movements(product_id)`. Other indexes will be added if a query turns out to be slow. Foreign keys in PostgreSQL do not automatically create indexes, so these have to be written explicitly.
+Each index is created in the same migration as its table. The list below matches the migration files exactly:
+
+- `000004_create_products`: `idx_products_name`, `idx_products_category_id`, `idx_products_supplier_id`
+- `000005_create_sales`: `idx_sales_user_id`, `idx_sales_created_at`
+- `000006_create_sale_items`: `idx_sale_items_sale_id`, `idx_sale_items_product_id`
+- `000007_create_stock_movements`: `idx_stock_movements_product_id`
+- `000008_create_personal_access_tokens`: `idx_personal_access_tokens_user_id`
+
+PostgreSQL does not create indexes automatically for foreign key columns, so each one listed above is created explicitly. Other indexes will be added only if a query turns out to be slow.
 
 ---
 
@@ -370,6 +384,9 @@ Response 422 if stock is insufficient: `{"message": "Insufficient stock for prod
 | `ErrInsufficientStock` | 422 | Insufficient stock for product: {name}. |
 | Foreign key violation (product already sold, category still in use) | 409 | Resource is still in use. |
 | Unexpected error | 500 | Internal server error. (details are only logged) |
+| Unique violation on sku | 422 | The sku has already been taken. |
+| Unique violation on contact_info | 422 | The contact info has already been taken. |
+| Foreign key violation on category_id or supplier_id | 422 | The selected category_id is invalid. |
 
 Messages stay in English, the same as the Laravel version, which makes comparison easier.
 
@@ -408,6 +425,8 @@ Because `CHECK (stock >= 0)` exists in the database, if a bug in the service get
 | Handler and router | Integration test with `httptest` | Wrong login returns 401 |
 | Full transaction | Integration | Full rollback when one item has insufficient stock |
 | Concurrency | Integration with goroutines | 20 parallel requests for a product with stock 10, final stock is not negative |
+
+Integration tests currently cover the product endpoints only: `tests/helpers_test.go` and `tests/product_test.go`. Category and supplier tests are pending and will be added in `tests/category_test.go` and `tests/supplier_test.go`. Auth and sales tests will follow in G3 and G4.
 
 Every test that touches the database resets its tables at the start (`TRUNCATE ... RESTART IDENTITY CASCADE`) and uses a `TEST_DATABASE_URL` separate from the development database.
 
