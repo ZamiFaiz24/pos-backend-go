@@ -35,6 +35,15 @@ func New(pool *pgxpool.Pool) http.Handler {
 		r.Delete("/{id}", categories.Delete)
 	})
 
+	suppliers := handler.NewSupplierHandler(repository.NewSupplierRepo(pool))
+	r.Route("/api/suppliers", func(r chi.Router) {
+		r.Get("/", suppliers.List)
+		r.Get("/{id}", suppliers.Get)
+		r.Post("/", suppliers.Create)
+		r.Put("/{id}", suppliers.Update)
+		r.Delete("/{id}", suppliers.Delete)
+	})
+
 	return r
 }
 
