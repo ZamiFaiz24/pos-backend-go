@@ -172,10 +172,10 @@ POST /sales
 - [✅] Tests for at least one listing endpoint and one write endpoint
 
 ### G3: Authentication and Authorization
-- [ ] Login returns a token, and a wrong password is rejected with `401`
-- [ ] A protected endpoint rejects requests without a token with `401`
-- [ ] A cashier gets `403` for master data write endpoints
-- [ ] Logout deletes the token
+- [✅] Login returns a token, and a wrong password is rejected with `401`
+- [✅] A protected endpoint rejects requests without a token with `401`
+- [✅] A cashier gets `403` for master data write endpoints
+- [✅] Logout deletes the token
 
 ### G4: Sales
 - [ ] A sale reduces stock and records `stock_movements`

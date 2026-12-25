@@ -1,25 +1,15 @@
 package tests
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 )
 
-func decode(t *testing.T, body []byte) map[string]any {
-	t.Helper()
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
-		t.Fatalf("decode %q: %v", body, err)
-	}
-	return m
-}
-
-// Listing endpoint: checks response shape and pagination meta.
+// Listing is public, so no token is sent.
 func TestListProducts(t *testing.T) {
 	h := setupTestServer(t)
 
-	rec := doRequest(t, h, http.MethodGet, "/api/products?per_page=10", "")
+	rec := doRequest(t, h, "", http.MethodGet, "/api/products?per_page=10", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body)
 	}
@@ -44,28 +34,27 @@ func TestListProducts(t *testing.T) {
 	}
 }
 
-// Search filter should match by name.
 func TestListProducts_Search(t *testing.T) {
 	h := setupTestServer(t)
 
-	rec := doRequest(t, h, http.MethodGet, "/api/products?search=kopi", "")
+	rec := doRequest(t, h, "", http.MethodGet, "/api/products?search=kopi", "")
 	body := decode(t, rec.Body.Bytes())
 	if n := len(body["data"].([]any)); n != 1 {
 		t.Errorf("search=kopi returned %d items, want 1", n)
 	}
 
-	rec = doRequest(t, h, http.MethodGet, "/api/products?search=tidakada", "")
+	rec = doRequest(t, h, "", http.MethodGet, "/api/products?search=tidakada", "")
 	body = decode(t, rec.Body.Bytes())
 	if n := len(body["data"].([]any)); n != 0 {
 		t.Errorf("search=tidakada returned %d items, want 0", n)
 	}
 }
 
-// Create with valid input returns 201 and the price formatted back to a string.
 func TestCreateProduct_Valid(t *testing.T) {
 	h := setupTestServer(t)
+	token := adminToken(t, h)
 
-	rec := doRequest(t, h, http.MethodPost, "/api/products",
+	rec := doRequest(t, h, token, http.MethodPost, "/api/products",
 		`{"category_id":1,"supplier_id":1,"sku":"SKU-NEW","name":"Teh","price":"4000.50","stock":20}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201. body: %s", rec.Code, rec.Body)
@@ -80,11 +69,11 @@ func TestCreateProduct_Valid(t *testing.T) {
 	}
 }
 
-// Duplicate SKU must return 422 with the error on the sku field.
 func TestCreateProduct_DuplicateSKU(t *testing.T) {
 	h := setupTestServer(t)
+	token := adminToken(t, h)
 
-	rec := doRequest(t, h, http.MethodPost, "/api/products",
+	rec := doRequest(t, h, token, http.MethodPost, "/api/products",
 		`{"category_id":1,"sku":"SKU-001","name":"Duplikat","price":"1000","stock":1}`)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422. body: %s", rec.Code, rec.Body)
@@ -96,11 +85,11 @@ func TestCreateProduct_DuplicateSKU(t *testing.T) {
 	}
 }
 
-// Missing stock on create must return 422 on the stock field.
 func TestCreateProduct_StockRequired(t *testing.T) {
 	h := setupTestServer(t)
+	token := adminToken(t, h)
 
-	rec := doRequest(t, h, http.MethodPost, "/api/products",
+	rec := doRequest(t, h, token, http.MethodPost, "/api/products",
 		`{"category_id":1,"sku":"SKU-X","name":"Tes","price":"1000"}`)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422. body: %s", rec.Code, rec.Body)
@@ -115,8 +104,9 @@ func TestCreateProduct_StockRequired(t *testing.T) {
 // BR-10: stock sent on update must be ignored.
 func TestUpdateProduct_IgnoresStock(t *testing.T) {
 	h := setupTestServer(t)
+	token := adminToken(t, h)
 
-	rec := doRequest(t, h, http.MethodPut, "/api/products/1",
+	rec := doRequest(t, h, token, http.MethodPut, "/api/products/1",
 		`{"category_id":1,"sku":"SKU-001","name":"Kopi Susu","price":"4500","stock":9999}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body)
@@ -131,16 +121,16 @@ func TestUpdateProduct_IgnoresStock(t *testing.T) {
 	}
 }
 
-// Deleting a product that has never been sold must succeed.
 func TestDeleteProduct(t *testing.T) {
 	h := setupTestServer(t)
+	token := adminToken(t, h)
 
-	rec := doRequest(t, h, http.MethodDelete, "/api/products/1", "")
+	rec := doRequest(t, h, token, http.MethodDelete, "/api/products/1", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200. body: %s", rec.Code, rec.Body)
 	}
 
-	rec = doRequest(t, h, http.MethodGet, "/api/products/1", "")
+	rec = doRequest(t, h, "", http.MethodGet, "/api/products/1", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("after delete, status = %d, want 404", rec.Code)
 	}

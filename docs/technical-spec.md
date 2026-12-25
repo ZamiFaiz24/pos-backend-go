@@ -426,7 +426,17 @@ Because `CHECK (stock >= 0)` exists in the database, if a bug in the service get
 | Full transaction | Integration | Full rollback when one item has insufficient stock |
 | Concurrency | Integration with goroutines | 20 parallel requests for a product with stock 10, final stock is not negative |
 
-Integration tests currently cover the product endpoints only: `tests/helpers_test.go` and `tests/product_test.go`. Category and supplier tests are pending and will be added in `tests/category_test.go` and `tests/supplier_test.go`. Auth and sales tests will follow in G3 and G4.
+### Current Status
+
+Integration tests cover all master data endpoints and authentication:
+
+- `tests/helpers_test.go`: database reset, seed data, and login helpers
+- `tests/auth_test.go`: login, logout, token requirement, and role checks
+- `tests/category_test.go`: CRUD and in-use deletion
+- `tests/supplier_test.go`: CRUD, unique contact validation, and `SET NULL` on delete
+- `tests/product_test.go`: CRUD, search, pagination, and the stock rule
+
+Sales tests are pending and will be added in G4.
 
 Every test that touches the database resets its tables at the start (`TRUNCATE ... RESTART IDENTITY CASCADE`) and uses a `TEST_DATABASE_URL` separate from the development database.
 

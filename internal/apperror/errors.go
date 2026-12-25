@@ -3,8 +3,11 @@ package apperror
 import "errors"
 
 var (
-	ErrNotFound = errors.New("resource not found")
-	ErrConflict = errors.New("resource is still in use")
+	ErrNotFound           = errors.New("resource not found")
+	ErrConflict           = errors.New("resource is still in use")
+	ErrInvalidCredentials = errors.New("invalid email or password")
+	ErrUnauthenticated    = errors.New("unauthenticated")
+	ErrForbidden          = errors.New("forbidden")
 )
 
 // ValidationError carries per-field messages for a 422 response.
