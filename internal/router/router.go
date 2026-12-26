@@ -36,6 +36,7 @@ func New(pool *pgxpool.Pool) http.Handler {
 	categories := handler.NewCategoryHandler(repository.NewCategoryRepo(pool))
 	suppliers := handler.NewSupplierHandler(repository.NewSupplierRepo(pool))
 	products := handler.NewProductHandler(repository.NewProductRepo(pool))
+	saleH := handler.NewSaleHandler(service.NewSaleService(pool, repository.NewSaleRepo()))
 
 	r.Route("/api", func(r chi.Router) {
 		r.Post("/login", authH.Login)
@@ -44,6 +45,7 @@ func New(pool *pgxpool.Pool) http.Handler {
 			r.Use(requireAuth)
 			r.Post("/logout", authH.Logout)
 			r.Get("/user", authH.Me)
+			r.Post("/sales", saleH.Create)
 		})
 
 		// Public reads. Writes require a token and the admin role.
