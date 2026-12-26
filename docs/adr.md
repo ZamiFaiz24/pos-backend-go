@@ -177,3 +177,19 @@ An ADR (Architecture Decision Record) records one decision per entry: its contex
 **Reasons.** The repository knows which constraint was violated, so it can name the correct field. The handler does not need to know SQLSTATE codes.
 
 **Consequences.** Constraint names must follow PostgreSQL's default pattern (`<table>_<column>_fkey` or `<table>_<column>_key`). If a constraint is renamed in a migration, the mapping in the repository must be updated too.
+
+---
+
+## ADR-012: Insufficient stock is a typed error, not a sentinel
+
+**Status:** Accepted
+
+**Context.** The sales flow rejects an item when its stock is lower than the requested quantity. The response must name the product, for example "Insufficient stock for product: Teh Botol." A sentinel error such as `ErrInsufficientStock` can only carry a fixed message, so the product name would be lost, or the service would have to build the message as a string.
+
+**Decision.** `InsufficientStockError` is a struct type in `internal/apperror` with a `Product` field. The service returns it, and the handler detects it with `errors.As` and formats the message.
+
+**Reasons.** The error keeps the data it needs (the product name) without the service knowing anything about HTTP or message wording. The handler decides how the message is shown, which matches the existing `ValidationError` pattern. Callers can still match it with `errors.As`, the same way they match `ValidationError`.
+
+**Consequences.** Other sentinel errors (`ErrNotFound`, `ErrConflict`, `ErrEmptySale`) remain sentinels, because they have no data to carry. Mixing the two styles is intentional: use a struct when the error needs context, and a sentinel when it does not.
+
+**Alternatives.** A sentinel error with the product name built by the caller using `fmt.Errorf("%w: %s", ErrInsufficientStock, name)`. This also works with `errors.Is`, but the status mapping then depends on string formatting or unwrapping order, which is harder to read.

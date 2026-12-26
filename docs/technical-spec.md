@@ -381,7 +381,8 @@ Response 422 if stock is insufficient: `{"message": "Insufficient stock for prod
 | `ErrForbidden` (not an admin) | 403 | Only administrators can perform this action. |
 | `ErrNotFound` | 404 | Resource not found. |
 | `ErrEmptySale` | 422 | Sale must contain at least one item. |
-| `ErrInsufficientStock` | 422 | Insufficient stock for product: {name}. |
+| `InsufficientStockError` (struct, see ADR-012) | 422 | Insufficient stock for product: {name}. |
+| `ErrEmptySale` | 422 | Sale must contain at least one item. |
 | Foreign key violation (product already sold, category still in use) | 409 | Resource is still in use. |
 | Unexpected error | 500 | Internal server error. (details are only logged) |
 | Unique violation on sku | 422 | The sku has already been taken. |
@@ -394,25 +395,23 @@ Messages stay in English, the same as the Laravel version, which makes compariso
 
 ## 6. Technical Flow for Sales
 
-This is the implementation of the flow in PRD section 4.3. All steps run inside one transaction.
+This is the implementation of the flow in PRD section 4.3. All steps run inside one transaction, managed by `repository.WithTx`.
 
-1. `handler/sale.go` decodes the JSON, validates it, and calls `service.CreateSale(ctx, user, items)`.
-2. `service.CreateSale` rejects an empty `items` list with `ErrEmptySale`.
-3. The service opens a transaction through `repository.WithTx(ctx, func(tx pgx.Tx) error { ... })`.
-4. Inside the transaction, for each item:
-   - Fetch the product with `SELECT id, name, price_cents, stock FROM products WHERE id = $1 FOR UPDATE`
-   - If not found, return `ErrNotFound`
-   - If `stock < quantity`, return `ErrInsufficientStock`
-   - Calculate `subtotal_cents = price_cents * quantity`
-   - Insert into `sale_items` with `price_at_sale_cents = price_cents`
-   - `UPDATE products SET stock = stock - $1 WHERE id = $2`
-   - Insert into `stock_movements` with `type = 'out'` and `reason = 'Sale #{id}'`
-5. Calculate the total from all subtotals, then `UPDATE sales SET total_cents = $1`.
-6. Commit. If there is an error at any step, roll back automatically.
+1. `handler/sale.go` decodes the JSON, validates it, and calls `service.CreateSale(ctx, userID, lines)`.
+2. `service.CreateSale` rejects an empty list with `ErrEmptySale`, and rejects duplicate `product_id` values with a `ValidationError` on `items`.
+3. The service copies the lines and sorts them by `product_id` in ascending order.
+4. Inside the transaction, the service first inserts the `sales` row, then for each line in sorted order:
+   - Locks the product with `SELECT ... FOR UPDATE`. If the product does not exist, returns a `ValidationError` on `product_id`.
+   - If `stock < quantity`, returns `InsufficientStockError` with the product name.
+   - Inserts `sale_items` with `price_at_sale_cents` copied from the locked product (price snapshot, BR-05).
+   - Decrements `products.stock`.
+   - Inserts `stock_movements` with `type = 'out'` and `reason = 'Sale #{id}'`.
+5. Updates `sales.total_cents` with the sum of all subtotals, then commits.
+6. If any step returns an error, the transaction rolls back and nothing is saved.
 
-Locks are acquired in a consistent order, sorted by `product_id`. This reduces the risk of deadlocks when two transactions touch the same products in a different order.
+**Why sorted locks.** Two sales that touch the same products always acquire row locks in the same order, so neither can hold a lock the other is waiting for. Without sorting, two sales with lines `[1, 2]` and `[2, 1]` could deadlock.
 
-Because `CHECK (stock >= 0)` exists in the database, if a bug in the service gets past validation, PostgreSQL still rejects the update and the transaction is rolled back.
+**Database backstop.** `CHECK (stock >= 0)` on `products` stays in place. If a bug in the service ever passed the stock check, PostgreSQL would still reject the update, and the transaction would roll back.
 
 ---
 

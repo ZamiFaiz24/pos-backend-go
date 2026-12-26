@@ -178,11 +178,11 @@ POST /sales
 - [✅] Logout deletes the token
 
 ### G4: Sales
-- [ ] A sale reduces stock and records `stock_movements`
-- [ ] If one item has insufficient stock, the whole transaction is rolled back (no sale, sale_item, or movement is saved)
-- [ ] A sale without items or with zero quantity is rejected
-- [ ] Concurrency test: parallel requests for a limited-stock product do not make the stock negative
-- [ ] The price snapshot stays correct after the product price changes
+- [✅] A sale reduces stock and records `stock_movements`
+- [✅] If one item has insufficient stock, the whole transaction is rolled back (no sale, sale_item, or movement is saved)
+- [✅] A sale without items or with zero quantity is rejected
+- [✅] Concurrency test: parallel requests for a limited-stock product do not make the stock negative
+- [✅] The price snapshot stays correct after the product price changes
 
 ### G5: Reflection and Comparison (Optional)
 - [ ] ADR documents for the main decisions
