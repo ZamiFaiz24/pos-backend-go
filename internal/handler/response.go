@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/go-playground/validator/v10"
@@ -13,7 +14,20 @@ import (
 	"github.com/ZamiFaiz24/pos-backend-go/internal/apperror"
 )
 
-var validate = validator.New()
+var validate = newValidator()
+
+func newValidator() *validator.Validate {
+	v := validator.New()
+	// Use JSON tag names in error keys, so "product_id" stays "product_id".
+	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
+		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
+		if name == "" || name == "-" {
+			return fld.Name
+		}
+		return name
+	})
+	return v
+}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -24,11 +38,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // writeError maps domain errors to HTTP status codes in one place.
 func writeError(w http.ResponseWriter, err error) {
 	var ve *apperror.ValidationError
+	var ise *apperror.InsufficientStockError
 	switch {
 	case errors.As(err, &ve):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"message": ve.Message,
 			"errors":  ve.Errors,
+		})
+	case errors.As(err, &ise):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"message": fmt.Sprintf("Insufficient stock for product: %s.", ise.Product),
+		})
+	case errors.Is(err, apperror.ErrEmptySale):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"message": "Sale must contain at least one item.",
 		})
 	case errors.Is(err, apperror.ErrInvalidCredentials):
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Invalid email or password."})
@@ -66,7 +89,7 @@ func decodeAndValidate(r *http.Request, dst any) error {
 	var ves validator.ValidationErrors
 	if errors.As(err, &ves) {
 		for _, fe := range ves {
-			field := strings.ToLower(fe.Field())
+			field := fe.Field()
 			errs[field] = append(errs[field], fmt.Sprintf("The %s field is %s.", field, fe.Tag()))
 		}
 	}

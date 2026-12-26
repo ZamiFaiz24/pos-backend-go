@@ -30,7 +30,9 @@ const (
 //
 // After TRUNCATE ... RESTART IDENTITY, admin is id 1, cashier is id 2,
 // category is id 1, supplier is id 1, and product is id 1.
-func setupTestServer(t *testing.T) http.Handler {
+// setupTestEnv resets and seeds the test database and returns the handler
+// together with the pool, so tests can check tables directly.
+func setupTestEnv(t *testing.T) (http.Handler, *pgxpool.Pool) {
 	t.Helper()
 
 	_ = godotenv.Load("../.env")
@@ -47,7 +49,14 @@ func setupTestServer(t *testing.T) http.Handler {
 	t.Cleanup(pool.Close)
 
 	resetAndSeed(t, ctx, pool)
-	return router.New(pool)
+	return router.New(pool), pool
+}
+
+// setupTestServer is the shorter form for tests that do not query tables directly.
+func setupTestServer(t *testing.T) http.Handler {
+	t.Helper()
+	h, _ := setupTestEnv(t)
+	return h
 }
 
 func resetAndSeed(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
