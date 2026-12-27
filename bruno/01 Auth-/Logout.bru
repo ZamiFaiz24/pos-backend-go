@@ -1,0 +1,27 @@
+meta {
+  name: Logout
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/logout
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: 11|3b5f8770ace6bd8378780f4340cb9ddd62d95770d4726ccf305073712930b019
+}
+
+tests {
+  test("logout succeeds", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

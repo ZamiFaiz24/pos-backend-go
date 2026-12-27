@@ -1,0 +1,27 @@
+meta {
+  name: Delete Category
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/categories/2
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+tests {
+  test("delete is blocked while in use", function () {
+    expect(res.status).to.equal(409);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

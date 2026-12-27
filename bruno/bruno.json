@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "pos-backend-go",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

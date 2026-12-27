@@ -1,0 +1,31 @@
+meta {
+  name: Create Category (Cashier)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/categories
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 13|ca79c6d6aee0f97221eb2437da9eb124dc2c5c10539a5faa385e5c4b7b4b3e61
+}
+
+body:json {
+  { "name": "Snack" }
+}
+
+tests {
+  test("cashier is forbidden", function () {
+    expect(res.status).to.equal(403);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

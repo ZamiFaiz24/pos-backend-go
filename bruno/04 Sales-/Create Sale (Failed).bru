@@ -1,0 +1,36 @@
+meta {
+  name: Create Sale (Failed)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/sales
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 13|ca79c6d6aee0f97221eb2437da9eb124dc2c5c10539a5faa385e5c4b7b4b3e61
+}
+
+body:json {
+  {
+    "items": [
+      { "product_id": 2, "quantity": 99999 }
+    ]
+  }
+}
+
+tests {
+  test("returns insufficient stock message", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.message).to.equal("Insufficient stock for product: Kopi Susu.");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

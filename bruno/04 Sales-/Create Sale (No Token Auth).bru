@@ -1,0 +1,31 @@
+meta {
+  name: Create Sale (No Token Auth)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/sales
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "items": [
+      { "product_id": 2, "quantity": 2 }
+    ]
+  }
+}
+
+tests {
+  test("requires a token", function () {
+    expect(res.status).to.equal(401);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}
