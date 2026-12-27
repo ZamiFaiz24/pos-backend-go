@@ -185,8 +185,8 @@ POST /sales
 - [✅] The price snapshot stays correct after the product price changes
 
 ### G5: Reflection and Comparison (Optional)
-- [ ] ADR documents for the main decisions
-- [ ] Summary comparing Laravel and Go (amount of code, error clarity, and transaction experience)
+- [✅] ADR documents for the main decisions
+- [✅] Summary comparing Laravel and Go (amount of code, error clarity, and transaction experience)
 - [ ] A README that others can use to run the project
 
 ---
@@ -246,3 +246,4 @@ Rules that are kept: handlers do not write SQL and do not contain business rules
 - **ADRs:** decisions such as `int64` for money, `pgx` vs GORM, and opaque tokens vs JWT
 - **Test plan:** scenarios per phase, including concurrency tests
 - **Learning notes:** a summary of the Laravel-to-Go concept mapping encountered along the way
+- **Comparison:** `comparison.md`, a Laravel vs Go comparison covering code size, transactions, and error handling
