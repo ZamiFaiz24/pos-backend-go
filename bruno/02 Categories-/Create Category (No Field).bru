@@ -1,0 +1,32 @@
+meta {
+  name: Create Category (No Field)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/categories
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+body:json {
+  { "name": "" }
+}
+
+tests {
+  test("returns 422 with errors.name", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.errors).to.have.property("name");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

@@ -1,0 +1,40 @@
+meta {
+  name: Update Product (Stock 9999)
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/api/products/2
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+body:json {
+  {
+    "category_id": 2,
+    "supplier_id": 2,
+    "sku": "SKU-001",
+    "name": "Kopi Susu",
+    "price": "4500",
+    "stock": 9999
+  }
+}
+
+tests {
+  test("stock is ignored on update", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data.stock).to.equal(50);
+    expect(res.body.data.price).to.equal("4500.00");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

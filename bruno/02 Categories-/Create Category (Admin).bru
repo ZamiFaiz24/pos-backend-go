@@ -1,0 +1,36 @@
+meta {
+  name: Create Category (Admin)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/categories
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+body:json {
+  { "name": "Snack" }
+}
+
+script:post-response {
+  bru.setVar("categoryId", res.body.data.id);
+}
+
+tests {
+  test("admin creates category", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.name).to.equal("Snack");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

@@ -1,0 +1,38 @@
+meta {
+  name: Create Product (Duplicat)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/products
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+body:json {
+  {
+    "category_id": 1,
+    "sku": "{{newSku}}",
+    "name": "Duplikat",
+    "price": "1000",
+    "stock": 1
+  }
+}
+
+tests {
+  test("returns 422 with errors.sku", function () {
+    expect(res.status).to.equal(422);
+    expect(res.body.errors).to.have.property("sku");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

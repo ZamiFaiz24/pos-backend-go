@@ -1,0 +1,36 @@
+meta {
+  name: Create Sale
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/sales
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 13|ca79c6d6aee0f97221eb2437da9eb124dc2c5c10539a5faa385e5c4b7b4b3e61
+}
+
+body:json {
+  {
+    "items": [
+      { "product_id": 2, "quantity": 2 }
+    ]
+  }
+}
+
+tests {
+  test("cashier creates sale with correct total", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.total_amount).to.equal("9000.00");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

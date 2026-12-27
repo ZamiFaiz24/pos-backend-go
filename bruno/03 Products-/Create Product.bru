@@ -1,0 +1,47 @@
+meta {
+  name: Create Product
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/products
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: 12|09462a3f69c614c3d3e3afdb3eca99d17e140e09dde51f9730bdaa1f2d526f2e
+}
+
+body:json {
+  {
+    "category_id": 1,
+    "supplier_id": 1,
+    "sku": "{{newSku}}",
+    "name": "Air Mineral",
+    "price": "4000.50",
+    "stock": 20
+  }
+}
+
+script:pre-request {
+  bru.setVar("newSku", "SKU-" + Date.now());
+}
+
+script:post-response {
+  bru.setVar("productId", res.body.data.id);
+}
+
+tests {
+  test("admin creates product with string price", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.price).to.equal("4000.50");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}

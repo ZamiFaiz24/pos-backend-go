@@ -1,0 +1,29 @@
+meta {
+  name: List Products
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/products?search=kopi
+  body: none
+  auth: inherit
+}
+
+params:query {
+  search: kopi
+}
+
+tests {
+  test("returns products with meta", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data).to.be.an("array");
+    expect(res.body.meta).to.have.property("total");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+  forwardAuthorizationHeader: false
+}
